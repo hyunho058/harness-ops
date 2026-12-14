@@ -445,16 +445,23 @@ Find a session whose path matches the worktree, then **ask via `capability:ask-u
 be running a live agent session:
 ```bash
 SESSION=$(tmux list-sessions -F '#{session_name}	#{session_path}' 2>/dev/null \
-          | while IFS='	' read -r name path; do
-              [ "$path" = "<abs-path>" ] && printf '%s\n' "$name"
+          | while IFS='	' read -r sname spath; do
+              [ "$spath" = "<abs-path>" ] && printf '%s\n' "$sname"
             done)
 ```
 > **No dollar-digit anywhere in this file — not even in prose.** The skill loader replaces
 > every dollar sign followed by a digit with the matching invocation argument (counting from
 > zero) before the text is read. awk's "print field one" here once arrived as
 > `print terminal-fix-pty-env-sanitize` under `/worktree remove terminal-fix-pty-env-sanitize`.
-> The `read` loop names its fields instead, and reads the path **last** so a path containing
-> a tab still lands whole.
+> The `read` loop names its fields (`sname`, `spath`) instead, and reads the path **last** so a
+> path containing a tab still lands whole.
+>
+> The fields are `sname` and `spath`, never `name` and `path`: zsh ties `path` to `PATH` and runs
+> a pipeline's last element — this `while` loop — in the current shell. Inside `$( … )` the damage
+> stays in the subshell, but run the loop on its own (adapted, split up, or debugged by hand) and
+> `read` empties `PATH`, so every later command fails with `command not found`. Don't name a field
+> after any zsh special parameter — `path`, `cdpath`, `fpath`, `manpath`, `fignore`, `status`, and
+> many more; this list is not complete.
 - If a session is found, tell the user (note it may be running an agent) and confirm via
   `capability:ask-user`. On confirmation:
   ```bash
