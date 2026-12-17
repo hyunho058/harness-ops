@@ -170,5 +170,5 @@ is the separation the gate exists to maintain.
 ### Anti-spin (R6.8)
 
 Re-review increments `iteration`. If an iteration flips no finding from fail to pass,
-stop and escalate rather than starting another one (`skills/loop/SKILL.md:275`). Document
+stop and escalate rather than starting another one (`skills/loop/SKILL.md` › Anti-spin rule). Document
 review is unusually prone to a stable disagreement that looks like progress.

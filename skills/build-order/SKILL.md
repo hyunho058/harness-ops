@@ -171,8 +171,8 @@ blocks on a human mid-stream.
 ### 1. Draft each feature's gate contract
 For every non-parked feature, draft a `loop.md` **from its spec**, using loop's contract template
 (`${CLAUDE_PLUGIN_ROOT}/skills/loop/references/loop-template.md` — it lives in the *loop* skill, not
-here) as the skeleton (detect Gate-1 commands from the project; seed Gate-2 thresholds and Gate-3
-items from the spec's Requirements / `accept`). This only **prepares** the
+here) as the skeleton (detect Gate-1 commands and the `## Protected tests` globs from the project;
+seed Gate-2 thresholds and Gate-3 items from the spec's Requirements / `accept`). This only **prepares** the
 contract for the human to approve — the gates are still *run and enforced by the loop skill*, never
 here. (That is the R7.2 line: `build-order` prepares and sequences; loop verifies.)
 
@@ -202,7 +202,13 @@ passed gate, sets `done`.
 
 ### 3. On approval
 - Write each approved `loop.md` into its feature's spec directory (so the loop finds an
-  already-approved contract there).
+  already-approved contract there), with the line `pre-approved-unattended: yes` under its title,
+  then **stamp it**:
+  `"${CLAUDE_PLUGIN_ROOT}/skills/loop/scripts/gate-fingerprint.sh" --stamp <specDir>/loop.md`.
+  The stamp records exactly what the human approved. The loop refuses to run unattended on a
+  contract that no longer matches it, so an edit made after approval parks the feature instead of
+  running (loop › "Contract Lock"). Stamp only here, as the direct result of this approval —
+  never on resume, and never to clear a mismatch the loop escalated.
 - Mark `build_order.md` approved (record `generated_at` / approver).
 - **Arm the run-branch** (when `commit_on_green`) — record `base_ref = HEAD`, then
   `git switch -c build/<batch>` and record `build_branch`. Every per-feature commit lands on this
@@ -251,7 +257,9 @@ loop:
    the *only* reliable "done" signal — `build-order` never guesses done-ness from a file's existence or
    name. The feature's **pre-approved** `loop.md` already sits in its spec dir (Phase 2). The **marker
    contract** (shared verbatim with the loop's R6 bypass) is: `mode: unattended` + a `loop.md` carrying
-   the line `pre-approved-unattended: yes` → loop's Phase 0 skips its `AskUserQuestion` and runs the gates.
+   the line `pre-approved-unattended: yes` and a `gate-fingerprint:` that still verifies → loop's
+   Phase 0 skips its `AskUserQuestion` and runs the gates. A contract that fails the fingerprint
+   check makes the loop escalate, and the feature parks like any other escalation.
 2. **Read the outcome from deterministic file signals — NOT from returned text.** The loop only
    *emits* its `## Loop Report`; nothing guarantees the verdict string comes back to a caller. So
    after the call, inspect the feature's spec dir:
@@ -324,8 +332,9 @@ flush stays recoverable (see Resume):
 
    <spec path · the gates this feature passed>
 
-   Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+   <the attribution trailers the session provides, verbatim — none if it provides none>
    ```
+   Never hard-code a trailer or a model name: both are session-specific.
    Read `<sha> = git rev-parse HEAD` and **flush** `commit: <sha>` to the ledger atomically.
 5. **Push — non-`main`, non-fatal.** `git push -u origin <build_branch>` (first push; `git push`
    after) and set `pushed: true`. **Never `main`, never `--force`, never a merge.** A push failure
@@ -402,7 +411,8 @@ Compare the current spec set against `build_order.md`'s `input_ref`:
 5. **Parked is sticky** — `escalated` / `error` / `no-spec` each park with a `reason`; only a human
    un-parks (→ `pending`). Never auto-retry a parked feature.
 6. **Approve once, up front** — the plan AND every feature's gate contract, in one batch; no
-   unattended run on an unapproved plan.
+   unattended run on an unapproved plan. Each approved contract is stamped with its
+   `gate-fingerprint:` at approval and never re-stamped by an unattended run.
 7. **Two-level resume** — `build_order.md` selects the feature; the loop's `progress.md` resumes
    within it. `build-order` never duplicates within-feature state.
 8. **Reconcile: additive auto-merges, structural needs re-approval** — never silently re-base an

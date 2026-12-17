@@ -175,7 +175,7 @@ specify never writes task code itself; it produces the plan and delegates the
 ## Batch Mode — additive, opt-in bypass (mirrors loop's `pre-approved-unattended`)
 
 specify gains ONE additive, opt-in batch path — the structural twin of loop's
-`pre-approved-unattended` bypass (`skills/loop/SKILL.md:233-240, 453`). This batch
+`pre-approved-unattended` bypass (`skills/loop/SKILL.md` › Phase 0 step 3). This batch
 path adds nothing to the interactive L0–L4 core: a bare `/specify "goal"` with no
 marker runs exactly the layers and gates it would run without this section.
 

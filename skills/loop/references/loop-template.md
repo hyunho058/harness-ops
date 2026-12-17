@@ -11,6 +11,17 @@
 - In: <what the loop may change>
 - Out: <what it must not touch>
 
+## Protected tests
+Existing files matching these globs may not be edited or deleted while the loop
+runs; adding new tests is fine. Globs are relative to the repository root
+(`**/` spans directories). `scripts/test-guard.sh` checks them every VERIFY; a
+hit is an autonomy boundary, not a gate failure.
+- `<e.g. tests/**>`
+- `<e.g. **/*.test.*>`
+
+> Detect these from where the project's existing tests live. No tests at all →
+> one bullet `N/A — <reason>`.
+
 ---
 
 ## Gate 1 — Pass/Fail  (100% required, binary)
@@ -61,6 +72,8 @@ docs/comments, local renames, behaviour-preserving refactors.
 - Auth / permission / access-control policy changes
 - Payment / security-sensitive changes (secrets, crypto, billing)
 - Anything conflicting with this contract's Goal or the spec/PRD
+- Editing or deleting a protected test (see `## Protected tests`)
+- Editing this contract (everything above `## Lessons`) once it is approved
 
 ## Exit criteria
 The loop exits only when **every** gate above passes and the Evidence Report is

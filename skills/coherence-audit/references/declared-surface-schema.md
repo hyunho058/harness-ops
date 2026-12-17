@@ -328,7 +328,7 @@ contract.
 ## 3. specify `mode: batch` — additive bypass mirroring loop  (D5, R5.1)
 
 `specify` gains ONE additive, opt-in batch path that mirrors loop's
-`pre-approved-unattended` precedent (`skills/loop/SKILL.md:233-240, 453`). Faithfully
+`pre-approved-unattended` precedent (`skills/loop/SKILL.md` › Phase 0 step 3). Faithfully
 mirroring loop's **marker-AND-line** rule, the bypass fires only when BOTH are present:
 
 - **Invocation marker (exact string):** `mode: batch`

@@ -123,7 +123,7 @@ skill update must not invalidate every resume.
 
 `pipeline.md` carries a `contract_ref`. On resume it is **recomputed from the on-disk
 `roster.md`** — Phase 2 is not re-run, exactly as `loop` recomputes from the on-disk
-`loop.md` rather than re-deriving its contract (`skills/loop/SKILL.md:204-207`).
+`loop.md` rather than re-deriving its contract (`skills/loop/SKILL.md` › Phase 0 step 0).
 
 **The input is two fields and nothing else:**
 
