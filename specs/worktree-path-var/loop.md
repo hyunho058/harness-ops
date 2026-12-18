@@ -1,6 +1,7 @@
 # loop.md — Loop Contract
 
 pre-approved-unattended-spec: yes
+gate-fingerprint: sha256:661c60c42d542313ae3e6d1aeff7a7e27d0336e342cdf35e3db10d801c909ff7
 
 ## Goal
 Verify the worktree skill's Remove › step 3 fix against `specs/worktree-path-var/spec.md` (R0–R3): the `read` loop uses `sname`/`spath`, `PATH` survives in zsh and bash, the note explains the zsh hazard, and the Gemini copy is regenerated.
