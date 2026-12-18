@@ -35,7 +35,7 @@ Five sub-contracts:
 **Required-field floor — `feature`, `stage`, `contract_ref`.** All three MUST be present
 and parseable for a resume to proceed; every other field is read leniently. If any floor
 field is missing or unparseable the file is **stale**: discard the run state and ask the
-human (D20, R4.3). This mirrors `loop`'s floor rule (`skills/loop/SKILL.md:181-195`),
+human (D20, R4.3). This mirrors `loop`'s floor rule (`skills/loop/SKILL.md` › Run State, required-field floor),
 with one deliberate difference — `loop`'s floor includes `anti_spin` because that counter
 cannot be re-derived after a compact; crew's per-stage anti-spin lives inside the review
 gate's own iteration records (§5) and in `loop`'s `progress.md` for the dev stage.
@@ -122,7 +122,7 @@ morning triage impossible — a tool failure is retried, a boundary is decided.
 
 A stage is `done` only when its declared `output` **exists**. The develop stage
 additionally requires that `progress.md` is **absent**, because that file exists only
-while a `loop` run is in flight (`skills/loop/SKILL.md:161`) — its presence means an
+while a `loop` run is in flight (`skills/loop/SKILL.md` › Run State) — its presence means an
 interrupted run, not a finished one. When in doubt, leave the stage `pending`: redoing a
 stage costs less than skipping one that never finished.
 
@@ -172,7 +172,7 @@ on the unattended path precisely so this injection arrives intact rather than be
 reconstructed by a delegate (D37).
 
 `progress.md` is the one file in this directory that is **not** committed: `loop` declares
-it transient and deletes it on a clean exit (`skills/loop/SKILL.md:161`), which is also why
+it transient and deletes it on a clean exit (`skills/loop/SKILL.md` › Run State), which is also why
 the repository gitignores `specs/**/progress.md` while tracking everything else here.
 
 ---

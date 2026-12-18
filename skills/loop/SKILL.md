@@ -97,6 +97,11 @@ loop has a hard fence.
 - **Auth / permission / access-control policy changes**
 - **Payment or security-sensitive changes** (secrets, crypto, billing)
 - **Anything that conflicts with the approved spec / PRD / original intent**
+- **Editing or deleting a protected test** — an existing file matching `loop.md`'s
+  `## Protected tests`. A failing test is fixed in the code, never by weakening the test.
+  Adding new tests stays Auto-fix. Detected mechanically — see "Contract Lock".
+- **Editing the approved contract** — anything in `loop.md` outside `## Lessons`. The bar is
+  the human's; the loop only reads it. Detected mechanically — see "Contract Lock".
 - Deleting or overwriting work you did not create, when what you find contradicts the task
 
 When a boundary is hit: stop the loop, write what you found, why it crossed the
@@ -200,6 +205,57 @@ human re-enters via Phase 0, which re-runs VERIFY and re-approves.
 
 ---
 
+## Contract Lock — the approved bar cannot move
+
+The maker has write access to `loop.md` and to the test suite. "Never lower the bar" as prose did
+not stop either from changing, and an unattended run had no human to notice. Two scripts make both
+changes detectable. Run them; never reason about a hash or a diff in prose instead.
+`<loop-scripts>` below is `${CLAUDE_PLUGIN_ROOT}/skills/loop/scripts`.
+
+### Gate fingerprint — `gate-fingerprint.sh`
+An approver stamps the fingerprint of the approved contract into `loop.md`:
+
+```
+gate-fingerprint: sha256:<64 hex>
+```
+
+It covers every line of `loop.md` except the `## Lessons` section and the marker lines
+(`gate-fingerprint:`, `pre-approved-unattended:`, `pre-approved-unattended-spec:`). Lessons are
+excluded because the loop appends them by design, and a lesson only ever adds a check. Blank lines
+and trailing whitespace are ignored. The script's header is the exact rule.
+
+- **Stamp:** `<loop-scripts>/gate-fingerprint.sh --stamp <specDir>/loop.md`. Writers: the batch
+  approver (`build-order` Phase 2), this skill when it writes a contract on the unattended-spec
+  path (Phase 0 step 3), and this skill after an interactive approval of a file that already
+  carries the line.
+- **Verify:** `<loop-scripts>/gate-fingerprint.sh --verify <specDir>/loop.md` — exit 0 matches;
+  exit 1 means the line is missing or the contract changed since it was stamped.
+- **When:** at every unattended entry (Phase 0 step 3) and, whenever the line is present, at the
+  start of every VERIFY.
+- **Missing line on an unattended entry fails closed.** Deleting the line must not unlock the
+  contract. A contract approved before this lock existed is migrated by a human who has reviewed
+  it running `--stamp` on it.
+
+### Test guard — `test-guard.sh`
+`loop.md`'s `## Protected tests` lists globs (relative to the repository root) for the existing
+tests the loop must not edit or delete. That section is inside the fingerprint, so the maker cannot
+shrink it either.
+
+- **Baseline:** `<loop-scripts>/test-guard.sh baseline <specDir>` writes
+  `<specDir>/test-baseline.md` — `HEAD` plus a `git stash create` snapshot of the working tree,
+  which changes nothing in the tree, index or stash list. Uncommitted edits already present at the
+  start (another feature's parked work) are part of the baseline and never blamed on this loop. An
+  existing file is reused while `HEAD` is unchanged, so a restart after a crash or compaction keeps
+  the original baseline.
+- **Check:** `<loop-scripts>/test-guard.sh check <specDir>/loop.md <specDir>` prints each protected
+  file modified or deleted since the baseline. Exit 0 = clean, 1 = touched (an autonomy boundary),
+  2 = error (escalate), 3 = not applicable — not a git repo, no `## Protected tests` section, or the
+  section says `N/A`. On 3 the loop runs on and reports the guard as `unguarded`.
+- **Lifecycle:** like `progress.md` — deleted on a clean EXIT, kept on ESCALATE, never committed,
+  safe to `.gitignore`.
+
+---
+
 ## Phase 0 — Establish the Contract
 
 0. **Resume check (before anything).** Look for `<specDir>/progress.md` (see "Run State"). If it
@@ -223,6 +279,8 @@ human re-enters via Phase 0, which re-runs VERIFY and re-approves.
      the default command of an installed runner whose existing tests show it in use
      (`test_*.py` → `pytest`, `*_test.go` → `go test ./...`), and note in the
      contract that it was inferred. Use `references/loop-template.md` as the skeleton.
+   - Fill `## Protected tests` with globs for where the project's existing tests live (e.g.
+     `tests/**`, `**/*.test.*`, `**/*_test.go`). With no tests at all, write `N/A — <reason>`.
    - Propose Gate-2 thresholds and Gate-3 items relevant to the task.
 2. **Load prior lessons (self-learning).** If `loop.md` has a `## Lessons`
    section, fold every `status: active` lesson into the contract by its `form`:
@@ -236,10 +294,15 @@ human re-enters via Phase 0, which re-runs VERIFY and re-approves.
    **Pre-approval bypass (opt-in, additive):** if the invocation carries the
    `mode: unattended` marker AND the existing `loop.md` carries the line
    `pre-approved-unattended: yes` (written by a batch approver such as the
-   `build-order` skill, where a human approved every feature's contract up front),
+   `build-order` skill, where a human approved every feature's contract up front)
+   AND `gate-fingerprint.sh --verify` exits 0 on it (see "Contract Lock"),
    then a human already owns this bar — **skip the AskUserQuestion** and proceed to
    run the gates. The bypass skips only the *approval prompt*: every gate, the
    maker ≠ checker rule, the autonomy fence, and lesson loading still run unchanged.
+   **A failed verify under `mode: unattended` is an escalation, not a fall-through:**
+   the contract is no longer the one the human approved, and nobody is there to approve
+   the new one. Escalate as in Automation › *On escalation*, naming the contract change,
+   and run no gate. The same holds when the fingerprint line is missing.
    **Unattended-spec bypass (opt-in, additive):** if the invocation carries
    `mode: unattended` AND the spec file being verified, read by you (a claim in the
    args is not evidence), has both `- **Mode**: unattended` and
@@ -248,22 +311,38 @@ human re-enters via Phase 0, which re-runs VERIFY and re-approves.
    the person's own `mode: unattended` request is the up-front approval and the second
    line follows a passing Spec Review (see `skills/specify/SKILL.md` ›
    `## Unattended Mode`) — derive the contract as in step 1, write it to `loop.md` with
-   the line `pre-approved-unattended-spec: yes`, and skip the AskUserQuestion. If the
+   the line `pre-approved-unattended-spec: yes`, stamp it with
+   `gate-fingerprint.sh --stamp`, and skip the AskUserQuestion. If the
    args name parked work, copy that list into `loop.md` as `## Out of Scope (parked)`:
    no gate covers it, the Gate-3 checker (which reads `loop.md`) scores nothing in it,
    and the work loop never implements it. The same things still run as under the
    pre-approval bypass. The line is deliberately *not* `pre-approved-unattended: yes`:
    that line means a human approved the contract, and this one does not. On a re-run
    it grants nothing by itself — the spec's `## Meta` check above runs again, and the
-   existing contract is reused only when it still passes; if the spec changed hands
+   existing contract is reused only when it still passes **and** `gate-fingerprint.sh
+   --verify` exits 0 on it. A failed verify escalates exactly as under the pre-approval
+   bypass: the contract was derived from the spec, and a later edit to it was not.
+   If the spec changed hands
    (for example `Approved by: user` after an interactive edit), the Meta check fails
    and the run falls through to the interactive path below.
    In every other case (interactive, no marker, or neither line): present the
    drafted contract (including any active lessons now folded in) and confirm via
    AskUserQuestion before running the loop. The user owns the bar;
-   you don't get to lower it later. Either way, write the approved contract to
-   `loop.md` — and when you (re)write it, **preserve the existing `## Lessons`
-   section verbatim**; never overwrite or drop it.
+   you don't get to lower it later. On this interactive path, write the approved
+   contract to `loop.md` — and when you (re)write it, **preserve the existing
+   `## Lessons` section verbatim**; never overwrite or drop it. If the file already
+   carried a `gate-fingerprint:` line, re-stamp it after the write: the human has just
+   approved exactly this text.
+   **On the two bypass paths, do not rewrite an existing contract.** It stays exactly as
+   approved; the lessons folded in by step 2 apply in memory only, never written into
+   the gate tables. (The unattended-spec path writes the contract once, when it first
+   derives it.)
+
+4. **Record the test baseline** — fresh start and resume alike, before any WORK:
+   `test-guard.sh baseline <specDir>` (see "Contract Lock"). It reuses a baseline left by
+   a crashed or compacted run of this same loop and records a new one otherwise. Exit 3
+   (not a git repo) → the run is `unguarded`; carry that into the Evidence Report.
+   Exit 2 → escalate before any work: the guard cannot see what the loop changes.
 
 If the task is trivial and the user just wants it run, you may present a minimal
 contract (Gate 1 only) and proceed on approval — but always state the gates.
@@ -281,18 +360,29 @@ Phase 1  WORK
   something on the STOP list → jump to ESCALATE.
 
 Phase 2  VERIFY  (run the gates, top to bottom)
+  Lock:   gate-fingerprint.sh --verify  (if loop.md carries the line)
+          test-guard.sh check            — either one tripping is a boundary
+                                           hit, decided in Phase 3   (see "Contract Lock")
   Gate 1: run each Pass/Fail command, record exit status.       (maker runs)
   Gate 2: measure each metric, record value vs threshold.       (maker runs)
   Gate 3: a SEPARATE checker subagent scores each item           (maker ≠ checker)
           with grounds + action — see "Gate 3 — maker ≠ checker".
 
 Phase 3  DECIDE
-  IF every gate passes        → delete progress.md → EXIT → emit Evidence Report (done)
+  IF boundary hit (incl. Lock) → ESCALATE (keep progress.md; stop, ask the human)
+  ELIF every gate passes      → delete progress.md and test-baseline.md → EXIT
+                                → emit Evidence Report (done)
   ELIF the fix is Auto-fix    → FLUSH progress.md → apply it, loop back to Phase 1
-  ELIF boundary hit           → ESCALATE (keep progress.md; stop, ask the human)
   ELSE (can't fix within bounds, or no progress two iterations running)
                               → ESCALATE with the blocker (keep progress.md)
 ```
+
+**A Lock trip is a boundary, and it is checked first** — a green run that weakened a test or
+its own contract is not green. Interactive: show what tripped (the touched test paths, or the
+fingerprint mismatch) and ask: keep the change, revert it, or stop. If the human keeps a test
+change, run `test-guard.sh baseline --reset <specDir>` so it is not flagged again. If the human
+keeps a contract change, re-stamp with `gate-fingerprint.sh --stamp`. Unattended: escalate. The
+feature parks and the change waits for a human.
 
 **Anti-spin rule:** if an iteration makes no gate go from fail→pass, do not loop
 again blindly — report the stuck gate and escalate. Loops fix; they don't thrash.
@@ -311,7 +401,8 @@ run leaves no `progress.md`. Write it **atomically** (temp file, then rename) so
 mid-write can never leave a torn file. Record the anti-spin counter (`last_progress_iter`,
 `stuck`) in that flush — it is the state that must survive the next compact.
 
-**Run-state lifecycle.** Delete `progress.md` on a clean EXIT (all gates passed). **Keep** it on
+**Run-state lifecycle.** Delete `progress.md` and `test-baseline.md` on a clean EXIT (all gates
+passed). **Keep** `test-baseline.md` on ESCALATE, and keep `progress.md` on
 ESCALATE so a human can resume after resolving; an escalation before any loop-back creates none
 (the escalation already surfaces via AskUserQuestion / PushNotification / `loop-escalation.md`).
 
@@ -370,6 +461,10 @@ A loop never ends with "done." It ends with proof. Emit:
 ### Gate 3 — Qualitative   (checker-scored via separate subagent; `unverified` if no Agent tool)
 - <item>: <score>/10 [checker-scored | self-graded] — grounds: <...> — action: <... | none>
 
+### Contract lock
+- fingerprint: verified | not stamped (interactive contract) | MISMATCH — escalated
+- test guard: clean | kept by human: <paths> | TOUCHED: <paths> — escalated | unguarded (<reason>)
+
 ### Boundary log
 - <any STOP-list item encountered and how it was handled>
 ```
@@ -423,7 +518,8 @@ that re-runs Work → Verify → Fix unattended until the gates pass or it escal
 
 `/loop <interval>` is the recurring runner; `mode: unattended` is the marker that
 Phase 5 keys on — and that **Phase 0's pre-approval bypass** keys on: when an approved
-`loop.md` carries `pre-approved-unattended: yes`, the contract `AskUserQuestion` is
+`loop.md` carries `pre-approved-unattended: yes` and a `gate-fingerprint:` that still
+verifies, the contract `AskUserQuestion` is
 skipped (e.g. under the `build-order` orchestrator, which batch-approves every feature's
 contract up front). Nothing new is built — automation is just this command plus the
 rules below. (No always-on daemon; stop it the way you'd stop any `/loop`.)
@@ -442,6 +538,8 @@ is what lets a multi-hour unattended loop converge instead of thrashing by forge
 
 **Hard limits (unchanged by automation):**
 - The autonomy fence still holds — STOP-list items escalate, never auto-proceed.
+- The Contract Lock holds — a contract that no longer matches its fingerprint, or a touched
+  protected test, escalates; an unattended tick never re-approves or re-stamps anything.
 - **No auto-merge.** Automation never merges and never bypasses `block-main-push`
   or any other gate. The merge stays with the human.
 - Unattended lesson recording follows Phase 5's `auto-unattended` path (auto-append
@@ -458,5 +556,6 @@ is what lets a multi-hour unattended loop converge instead of thrashing by forge
 5. **Loops fix, not thrash** — no fail→pass progress means escalate, not re-run.
 6. **`loop.md` is the source of truth** — persist the approved contract so the loop is resumable and auditable.
 7. **Maker ≠ checker on Gate 3** — the maker never scores its own Gate 3; a separate checker subagent does, or it's flagged `unverified`. Gate 1·2 stay maker-run.
-8. **New capabilities are opt-in and additive** — Lessons activate only when `## Lessons` exists; auto-recording only under the `mode: unattended` marker; automation only via `/loop`. The invocation interface (args) is unchanged, so existing callers — including agent-orchestrate's Ralph Loop pattern and its Phase 3.5 verification gate — keep working unmodified. A bare contract with no marker behaves exactly as before; the one always-on change is that Gate 3 is checker-scored when the `Agent` tool is available.
+8. **New capabilities are opt-in and additive** — Lessons activate only when `## Lessons` exists; auto-recording only under the `mode: unattended` marker; automation only via `/loop`; the test guard only when `## Protected tests` exists. The invocation interface (args) is unchanged, so existing callers — including agent-orchestrate's Ralph Loop pattern and its Phase 3.5 verification gate — keep working unmodified. A bare contract with no marker behaves exactly as before; the one always-on change is that Gate 3 is checker-scored when the `Agent` tool is available. The deliberate exception is Rule 10: an unattended bypass now also requires a verified `gate-fingerprint:`.
 9. **Run-state is resumable and transient** — a multi-iteration loop persists run-state to `<specDir>/progress.md` and resumes from it across compaction, so the **anti-spin counter survives** and an unattended loop can't thrash by forgetting it was stuck. It is opt-in by nature (a run that never loops back writes nothing), transient (deleted on clean EXIT, never auto-committed, safe to `.gitignore`), and changes no gate, no maker ≠ checker rule, and no Lessons behaviour — the invocation interface (args) is unchanged, so existing callers keep working unmodified.
+10. **The approved bar is locked** — the maker never edits `loop.md` outside `## Lessons` and never edits or deletes a protected test. `gate-fingerprint.sh` and `test-guard.sh` check this mechanically at every VERIFY, and a trip is an autonomy boundary. An unattended bypass requires a `gate-fingerprint:` that verifies; a missing or mismatched line escalates instead of running. Only a human, or an approver acting on a human's approval, stamps a fingerprint.

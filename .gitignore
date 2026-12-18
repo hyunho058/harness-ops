@@ -42,11 +42,17 @@ temp/
 # survive outside the worktree that produced it (another machine, CI, a reviewer).
 # Only the transient run-state written *inside* a spec directory stays ignored:
 #   - progress.md: loop's own words are "deleted on clean EXIT, never auto-committed,
-#     safe to .gitignore" (skills/loop/SKILL.md:439)
+#     safe to .gitignore" (skills/loop/SKILL.md › Rules, 9)
+#   - test-baseline.md: the loop's test-guard baseline, same lifecycle as progress.md
+#     (skills/loop/SKILL.md › Contract Lock)
 #   - dot-prefixed .tmp files: decompose's atomic-rename staging
 #     (skills/decompose/SKILL.md:181, 350)
+#   - .loop.md.stamp.* / .test-baseline.*: the loop scripts' atomic-rename staging
 specs/**/progress.md
+specs/**/test-baseline.md
 specs/**/.*.tmp
+specs/**/.loop.md.stamp.*
+specs/**/.test-baseline.*
 
 # Specs from before specs/ was tracked (#36). They stay local; a new spec is
 # tracked by default.
