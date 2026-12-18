@@ -385,8 +385,8 @@ branch on the stop path.
 
 Commit set: the `output` of every `done` stage that actually exists, plus the expert files
 written in Phase 4, plus the development stage's working-tree changes. Include
-`loop-escalation.md` if the run parked. Exclude `progress.md`, which `loop` declares transient
-and deletes on a clean exit. A role that was excluded has no output, and its absence is not a
+`loop-escalation.md` if the run parked. Exclude `progress.md`, `test-baseline.md` and
+`start-check.md`, which `loop` declares transient and deletes on a clean exit. A role that was excluded has no output, and its absence is not a
 failure.
 
 Commit once, at the end of the execution segment, not per stage. **If any stage parked, say

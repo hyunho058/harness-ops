@@ -91,7 +91,7 @@ beside the `specs/` it orchestrates.
 - accept: <one-line acceptance seed for this feature>
 - commit: <sha> | none | FAILED:<reason>        # set on a green commit (idempotency key); none = nothing to commit
 - pushed: true | false                          # whether build_branch was pushed after this feature's commit
-- parked_stash: <ref>                            # only when a no-surface feature parked and its tree was stashed
+- parked_stash: <sha> | none                     # only when parked under commit_on_green: the stash holding its changes
 ```
 
 **Status semantics:**
@@ -171,7 +171,8 @@ blocks on a human mid-stream.
 ### 1. Draft each feature's gate contract
 For every non-parked feature, draft a `loop.md` **from its spec**, using loop's contract template
 (`${CLAUDE_PLUGIN_ROOT}/skills/loop/references/loop-template.md` — it lives in the *loop* skill, not
-here) as the skeleton (detect Gate-1 commands and the `## Protected tests` globs from the project;
+here) as the skeleton (detect Gate-1 commands — including the project's smoke check, as loop's
+Phase 0 step 1 does — and the `## Protected tests` globs from the project;
 seed Gate-2 thresholds and Gate-3 items from the spec's Requirements / `accept`). This only **prepares** the
 contract for the human to approve — the gates are still *run and enforced by the loop skill*, never
 here. (That is the R7.2 line: `build-order` prepares and sequences; loop verifies.)
@@ -259,7 +260,9 @@ loop:
    contract** (shared verbatim with the loop's R6 bypass) is: `mode: unattended` + a `loop.md` carrying
    the line `pre-approved-unattended: yes` and a `gate-fingerprint:` that still verifies → loop's
    Phase 0 skips its `AskUserQuestion` and runs the gates. A contract that fails the fingerprint
-   check makes the loop escalate, and the feature parks like any other escalation.
+   check makes the loop escalate, and the feature parks like any other escalation. So does a
+   starting check that finds Gate 1 already failing in a way the feature's scope cannot repair
+   (loop › Phase 0 step 5): the tree was broken before the feature began.
 2. **Read the outcome from deterministic file signals — NOT from returned text.** The loop only
    *emits* its `## Loop Report`; nothing guarantees the verdict string comes back to a caller. So
    after the call, inspect the feature's spec dir:
@@ -275,8 +278,8 @@ loop:
 | outcome | ledger | side effect |
 |---------|--------|-------------|
 | **green** | `status: done`, then `commit: <sha\|none>` + `pushed` | **commit-on-green**: stage this feature, commit on `build_branch`, push non-`main` (see "Commit-on-green"); advance to the next ready feature |
-| **escalated** | `status: parked, reason: escalated` | `PushNotification`; **no commit**; continue with features not transitively depending on it |
-| **loop call itself errored** | `status: parked, reason: error` | `PushNotification`; **no commit**; continue (distinct from escalated, so morning triage tells a tooling failure from a real boundary) |
+| **escalated** | `status: parked, reason: escalated` | `PushNotification`; **no commit**; stash its changes (see "Parked / escalated features are never committed"); continue with features not transitively depending on it |
+| **loop call itself errored** | `status: parked, reason: error` | `PushNotification`; **no commit**; stash its changes; continue (distinct from escalated, so morning triage tells a tooling failure from a real boundary) |
 
 **Parked is sticky.** A `parked` feature is never auto-retried — it stays parked until a human edits
 it back to `pending` (after fixing the cause). The cycle simply stops treating it as available.
@@ -342,10 +345,27 @@ flush stays recoverable (see Resume):
    safe and re-pushed on a later tick. `block-main-push` is never in play (the branch is not `main`).
 
 ### Parked / escalated features are never committed
-A feature that parks (`escalated` / `error`) is **not** committed. With disjoint surfaces its dirty
-files are simply excluded from later commits; in the no-surface fallback its changes are stashed
-(`git stash push -u -m "parked:<id>"`, recorded as `parked_stash`) so the tree is clean for the next
-feature, and restored when the human un-parks it.
+A feature that parks (`escalated` / `error`) is **not** committed. Its uncommitted changes are
+**stashed**, so the next feature starts on committed, green work only. Disjoint surfaces keep a
+parked feature's files out of later *commits*, but not out of later *test runs*. Left in the tree,
+its half-done code fails the next feature's starting check (loop › Phase 0 step 5), and every
+feature after it parks too.
+
+1. Read `before = git rev-parse -q --verify refs/stash` (empty when there is no stash).
+2. Stash, keeping the feature's spec dir out of it so `loop-escalation.md` and `progress.md` stay
+   where the human and the loop's resume look for them:
+   - declared surface → `git stash push -u -m "parked:<id>" -- ':(glob)<glob>' … ':(exclude)<specDir>'`
+     (one pathspec per surface glob);
+   - no surface → `git stash push -u -m "parked:<id>" -- . ':(exclude)<specDir>'`.
+3. Read `after` the same way. Record `parked_stash: <after>` only if `after` differs from
+   `before`. When git answers "No local changes to save" it creates nothing and leaves
+   `refs/stash` on an older stash, so record `none`.
+
+To un-park, the human runs `git stash apply <sha>`, drops the entry whose message is
+`parked:<id>`, and sets the feature back to `pending`. Record the sha, not `stash@{n}`: the index
+shifts every time another feature parks. With `commit_on_green: false` there are no git writes, so
+nothing is stashed. A parked feature's changes then stay in the tree and can fail every later
+feature's starting check.
 
 ### Commit failure
 A failed `git commit` (e.g. a pre-commit hook rejects it) records `commit: FAILED:<reason>` and fires a

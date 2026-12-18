@@ -45,11 +45,14 @@ temp/
 #     safe to .gitignore" (skills/loop/SKILL.md › Rules, 9)
 #   - test-baseline.md: the loop's test-guard baseline, same lifecycle as progress.md
 #     (skills/loop/SKILL.md › Contract Lock)
+#   - start-check.md: the loop's record of the tree it started on, same lifecycle
+#     (skills/loop/SKILL.md › Phase 0 step 5)
 #   - dot-prefixed .tmp files: decompose's atomic-rename staging
 #     (skills/decompose/SKILL.md:181, 350)
 #   - .loop.md.stamp.* / .test-baseline.*: the loop scripts' atomic-rename staging
 specs/**/progress.md
 specs/**/test-baseline.md
+specs/**/start-check.md
 specs/**/.*.tmp
 specs/**/.loop.md.stamp.*
 specs/**/.test-baseline.*

@@ -33,8 +33,11 @@ Each line is a command; a non-zero exit fails the gate.
 | typecheck | `<e.g. npm run typecheck / tsc --noEmit>` |
 | lint | `<e.g. npm run lint>` |
 | tests | `<e.g. npm test>` |
+| smoke | `<e.g. scripts/smoke — starts the app, runs its core flow once, stops it>` |
 
 > If a check has no command in this project, write `N/A — <reason>`. Do not skip silently.
+> These commands also run once before any work, as the starting check (SKILL.md › Phase 0
+> step 5): a failure there was inherited, and is repaired first.
 
 ## Gate 2 — Quantitative  (measured vs threshold)
 

@@ -297,11 +297,12 @@ shrink it either.
    - **Valid** → **RESUME**: restore `feature`, `phase`, `iteration`, and the `anti_spin` counter,
      and continue the loop mid-run instead of starting over — but **re-run VERIFY** rather than
      trusting the flushed `gates` (the working tree may have changed between turns). The contract
-     is the existing `loop.md`; skip the fresh derivation in step 1.
+     is the existing `loop.md`; skip the fresh derivation in step 1 and the starting check in
+     step 5 (the tree now holds this loop's own work, which is not inherited).
    - **Stale / mismatched / corrupt** (missing floor field, unparseable, or `contract_ref`
      mismatch) → delete `progress.md` and fall through to a fresh start. Never resume on partial
      state — re-deriving is safer than resuming wrong (same spirit as the Stale-lesson rule).
-   - **Absent** → normal fresh start (steps 1-3), exactly as before.
+   - **Absent** → normal fresh start (steps 1-5).
 
 1. **Find or build `loop.md`.** Look for an existing `loop.md` (repo root, the
    spec/feature dir, or a path the user named). If one exists, read it and use
@@ -311,6 +312,9 @@ shrink it either.
      the default command of an installed runner whose existing tests show it in use
      (`test_*.py` → `pytest`, `*_test.go` → `go test ./...`), and note in the
      contract that it was inferred. Use `references/loop-template.md` as the skeleton.
+   - If the project has a smoke check — an executable `scripts/smoke`, or the smoke command its
+     CLAUDE.md `## Commands` block names (the layout `scaffold` generates) — add it as a Gate-1
+     `smoke` row. It is the one command that runs the app end to end.
    - Fill `## Protected tests` with globs for where the project's existing tests live (e.g.
      `tests/**`, `**/*.test.*`, `**/*_test.go`). With no tests at all, write `N/A — <reason>`.
    - Propose Gate-2 thresholds and Gate-3 items relevant to the task.
@@ -376,6 +380,40 @@ shrink it either.
    (not a git repo) → the run is `unguarded`; carry that into the Evidence Report.
    Exit 2 → escalate before any work: the guard cannot see what the loop changes.
 
+5. **Starting check — find out what was already broken.** Fresh start only, before the first
+   WORK. A loop that starts on a broken tree builds on the breakage, and once it has edited
+   anything it can no longer tell its own failures from ones it inherited. So it records the
+   state it found:
+   - **A record already exists** (`<specDir>/start-check.md`) → this feature has started before
+     (a crash before the first `progress.md` flush, or a re-run after an escalation). Keep the
+     record and skip the check: the tree may already hold this loop's own edits, and they must
+     not be counted as inherited. To force a new check, delete the file.
+   - **Otherwise** run every Gate-1 command once on the tree as found, and write the record
+     atomically (temp file, then rename):
+     ```
+     ## Start check
+     - at: <ISO-8601 time>
+     - head: <git SHA, or "none" outside git>
+     - result: green | red
+     - <check>: pass | fail — <first failing line> | absent — <why>
+     ```
+     `absent` is a command with nothing to run yet, and its output says so: no tests collected,
+     a script the task itself creates. It is not inherited breakage, and it still has to pass at
+     EXIT like any Gate-1 command. A lesson-derived command that cannot run follows the
+     Stale-lesson rule. Any `fail` makes the result `red`.
+   - **Green** → go to WORK.
+   - **Red** → the loop inherited breakage. State it (the commands, and that they failed before
+     this loop changed anything), then **repair it first**: until every command that failed here
+     passes, each WORK increment repairs those failures and starts no part of the task. The
+     repair stays inside the same fence. It may touch only what this contract's
+     `## Scope & non-goals` lets it, and the spec's `## Declared Surface` when the spec has
+     one. A repair that needs anything outside that is a boundary hit — interactive: show the
+     failures and ask whether to repair outside scope or stop; unattended: escalate, naming
+     the failing commands and the record. When the task itself is to make those commands pass
+     ("fix the failing tests"), the repair is the task and nothing extra applies.
+   - **Lifecycle:** like `test-baseline.md` — deleted on a clean EXIT, kept on ESCALATE, never
+     committed, safe to `.gitignore`.
+
 If the task is trivial and the user just wants it run, you may present a minimal
 contract (Gate 1 only) and proceed on approval — but always state the gates.
 
@@ -387,7 +425,8 @@ Repeat until **exit** (all gates pass) or **escalate** (boundary hit):
 
 ```
 Phase 1  WORK
-  Do the next increment of the task.
+  Do the next increment of the task — or, while a command that failed the
+  starting check still fails, the next repair of it (Phase 0 step 5).
   Stay strictly inside the Auto-fix list. The moment the work requires
   something on the STOP list → jump to ESCALATE.
 
@@ -396,13 +435,17 @@ Phase 2  VERIFY  (run the gates, top to bottom)
           test-guard.sh check            — either one tripping is a boundary
                                            hit, decided in Phase 3   (see "Contract Lock")
   Gate 1: run each Pass/Fail command, record exit status.       (maker runs)
+          If this is iteration 1, the starting check ran in this same
+          invocation, and WORK changed nothing (verify-first on a feature
+          already built), reuse those results instead of re-running.
   Gate 2: measure each metric, record value vs threshold.       (maker runs)
   Gate 3: a SEPARATE checker subagent scores each item           (maker ≠ checker)
           with grounds + action — see "Gate 3 — maker ≠ checker".
 
 Phase 3  DECIDE
   IF boundary hit (incl. Lock) → ESCALATE (keep progress.md; stop, ask the human)
-  ELIF every gate passes      → delete progress.md and test-baseline.md → EXIT
+  ELIF every gate passes      → delete progress.md, test-baseline.md and
+                                start-check.md → EXIT
                                 → emit Evidence Report (done)
   ELIF the fix is Auto-fix    → FLUSH progress.md → apply it, loop back to Phase 1
   ELSE (can't fix within bounds, or no progress two iterations running)
@@ -433,8 +476,9 @@ run leaves no `progress.md`. Write it **atomically** (temp file, then rename) so
 mid-write can never leave a torn file. Record the anti-spin counter (`last_progress_iter`,
 `stuck`) in that flush — it is the state that must survive the next compact.
 
-**Run-state lifecycle.** Delete `progress.md` and `test-baseline.md` on a clean EXIT (all gates
-passed). **Keep** `test-baseline.md` on ESCALATE, and keep `progress.md` on
+**Run-state lifecycle.** Delete `progress.md`, `test-baseline.md` and `start-check.md` on a clean
+EXIT (all gates passed). **Keep** `test-baseline.md` and `start-check.md` on ESCALATE, and keep
+`progress.md` on
 ESCALATE so a human can resume after resolving; an escalation before any loop-back creates none
 (the escalation already surfaces via AskUserQuestion / PushNotification / `loop-escalation.md`).
 
@@ -478,6 +522,10 @@ A loop never ends with "done." It ends with proof. Emit:
 
 **Verdict:** ✅ all gates passed  |  🛑 escalated: <reason>
 **Iterations:** <n>
+
+### Starting check   (from start-check.md, recorded <at>)
+- green | red: <checks that failed before this loop changed anything> → repaired | escalated
+- absent at start: <checks with nothing to run yet, if any>
 
 ### Gate 1 — Pass/Fail
 - build: ✅ / ❌   (command)
@@ -558,10 +606,13 @@ rules below. (No always-on daemon; stop it the way you'd stop any `/loop`.)
 
 **On escalation, surface — don't push through.** When an unattended tick hits a
 🛑 STOP boundary, makes no fail→pass progress, or otherwise escalates: stop the
-tick and notify a human via **`PushNotification`**. If `PushNotification` isn't
-available in the environment, append the escalation reason to
-`<specDir>/loop-escalation.md` for the human to find next session. Either way the
-tick ends there — it does not push through the fence.
+tick, **always** append the escalation reason to `<specDir>/loop-escalation.md`, and
+also notify a human via **`PushNotification`** when the environment has it. The file
+is not only a fallback: it is the signal a caller such as `build-order` reads to tell
+an escalation from a green exit. An escalation before the first loop-back (the
+starting check, an entry fingerprint failure) leaves no `progress.md`, so without
+the file that run would look green. Either way the tick ends there — it does not
+push through the fence.
 
 **Resumable across compaction.** An unattended heartbeat is compacted repeatedly, so each tick
 persists its run-state to `progress.md` (see "Run State") and the next tick resumes from it via
@@ -588,9 +639,10 @@ is what lets a multi-hour unattended loop converge instead of thrashing by forge
 5. **Loops fix, not thrash** — no fail→pass progress means escalate, not re-run.
 6. **`loop.md` is the source of truth** — persist the approved contract so the loop is resumable and auditable.
 7. **Maker ≠ checker on Gate 3** — the maker never scores its own Gate 3; a separate checker subagent does, or it's flagged `unverified`. Gate 1·2 stay maker-run.
-8. **New capabilities are opt-in and additive** — Lessons activate only when `## Lessons` exists; auto-recording only under the `mode: unattended` marker; automation only via `/loop`; the test guard only when `## Protected tests` exists. The invocation interface (args) is unchanged, so existing callers — including agent-orchestrate's Ralph Loop pattern and its Phase 3.5 verification gate — keep working unmodified. A bare contract with no marker behaves exactly as before; the one always-on change is that Gate 3 is checker-scored when the `Agent` tool is available. The deliberate exception is Rule 10: an unattended bypass now also requires a verified `gate-fingerprint:`.
+8. **New capabilities are opt-in and additive** — Lessons activate only when `## Lessons` exists; auto-recording only under the `mode: unattended` marker; automation only via `/loop`; the test guard only when `## Protected tests` exists. The invocation interface (args) is unchanged, so existing callers — including agent-orchestrate's Ralph Loop pattern and its Phase 3.5 verification gate — keep working unmodified. A bare contract with no marker behaves as before with two always-on changes: Gate 3 is checker-scored when the `Agent` tool is available, and every fresh start runs the starting check (Rule 11). The deliberate exception is Rule 10: an unattended bypass now also requires a verified `gate-fingerprint:`.
 9. **Run-state is resumable and transient** — a multi-iteration loop persists run-state to `<specDir>/progress.md` and resumes from it across compaction, so the **anti-spin counter survives** and an unattended loop can't thrash by forgetting it was stuck. It is opt-in by nature (a run that never loops back writes nothing), transient (deleted on clean EXIT, never auto-committed, safe to `.gitignore`), and changes no gate, no maker ≠ checker rule, and no Lessons behaviour — the invocation interface (args) is unchanged, so existing callers keep working unmodified.
 10. **The approved bar is locked** — the maker never edits `loop.md` outside `## Lessons` and never edits or deletes a protected test. `gate-fingerprint.sh` and `test-guard.sh` check this mechanically at every VERIFY, and a trip is an autonomy boundary. An unattended bypass requires a `gate-fingerprint:` that verifies; a missing or mismatched line escalates instead of running. Only a human, or an approver acting on a human's approval, stamps a fingerprint.
+11. **Know what was broken before you started** — a fresh start runs Gate 1 once on the tree as found and records it in `start-check.md` before any WORK. Inherited failures are repaired first, inside the contract's scope; a repair that needs more is a boundary. The record is what lets an escalation say "this was already broken", and it is kept, not re-taken, until a clean EXIT.
 
 User arguments: {{args}}
 '''
