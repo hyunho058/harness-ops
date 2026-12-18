@@ -4,7 +4,7 @@ argument-hint: ""
 description: |
   Greenfield project architecture + harness scaffolding for AI Agent productivity.
   Interview-driven decisions -> markdown spec output.
-  Produces: Code Structure (vertical slice exemplar), Test Infrastructure, Guard Rails,
+  Produces: Code Structure (vertical slice exemplar), Test Infrastructure, run + smoke scripts, Guard Rails,
   conditional extensions, AND Harness (CLAUDE.md with domain/team context, rules, skills, hooks).
   L2: architecture decisions, L3: harness setup, L4: unified plan (requirements + tasks).
   Use when: "/scaffold", "scaffold", "new project", "set up project", "initial structure", "project setup"
@@ -205,7 +205,7 @@ Read L1 environment scan + confirmed goal, then generate checkpoints per **archi
 | 1 | **Tech Stack** | 25% | Language/runtime, framework, package manager |
 | 2 | **Communication** | 20% | Client-server protocol, API style, type safety strategy |
 | 3 | **Data & State** | 20% | Database choice, ORM/query builder, migration strategy, caching |
-| 4 | **Testing** | 15% | Test framework, test patterns, coverage strategy |
+| 4 | **Testing** | 15% | Test framework, test patterns, coverage strategy, how the smoke check drives the app end to end (HTTP client, browser automation, CLI invocation) |
 | 5 | **DevOps & Environment** | 20% | Containerization, CI/CD, env config, deployment target |
 
 **L1 Auto-Resolve**: Check each checkpoint against environment scan. Node installed -> resolve "runtime" checkpoint. Docker available -> partially resolve containerization.
@@ -377,7 +377,15 @@ CLAUDE.md should stay lean — put stable rules in `docs/` and load conditionall
 @docs/domain.md       # business terms, invariants
 @docs/policies.md     # team conventions, commit style
 @docs/architecture.md # decisions, boundaries
+
+## Commands
+- `scripts/dev`   — start the app locally
+- `scripts/smoke` — start it, run the core flow once, stop it. Run before starting
+                    work (catches what the last session broke) and before finishing.
 ```
+
+The `## Commands` block stays in the root file, not in `docs/`: it is what a fresh session needs
+first, and without it each session spends turns working out how to start and check the app.
 
 Rationale: monolithic CLAUDE.md inflates context every turn. `check-harness` axis 2 (C6) checks `conditional_load_evidence ≥ 1`. Keep the root file under ~80 lines.
 
@@ -486,15 +494,17 @@ R1: "Code Structure -- Project directories, base configs, and a complete vertica
   R1.1: "Directory structure follows [framework] conventions with clear layer separation"
   R1.2: "Vertical slice exemplar implements one complete flow (route -> service -> data -> test) with importable utilities (logger, config, errors)"
   R1.3: "All exemplar utilities are importable modules, not inline code"
+  R1.4: "`scripts/dev` starts the app for local development with one command and no arguments (bringing up any services it needs, e.g. a compose stack or a database)"
 
 R2: "Test Infrastructure -- Framework setup with patterns matching the exemplar"
   R2.1: "[Test framework] configured with [runner] and example test matching exemplar flow"
   R2.2: "Test directory structure mirrors source structure"
+  R2.3: "`scripts/smoke` starts the app, drives the exemplar flow once through the app's real entry point, stops what it started, and exits non-zero on any failure"
 
 R3: "Guard Rails -- CLAUDE.md + enforcement mechanisms for drift resistance"
-  R3.1: "CLAUDE.md (lean — under ~80 lines) with architectural rules, domain context, team conventions, dependency direction, file placement conventions, available project skills summary, and active hooks summary. Stable long-form content lives in `docs/` and loads via Progressive Disclosure `@docs/*.md` references."
+  R3.1: "CLAUDE.md (lean — under ~80 lines) with architectural rules, domain context, team conventions, dependency direction, file placement conventions, a `## Commands` block naming `scripts/dev` and `scripts/smoke`, available project skills summary, and active hooks summary. Stable long-form content lives in `docs/` and loads via Progressive Disclosure `@docs/*.md` references."
   R3.2: "Linter + formatter configured with project-specific rules"
-  R3.3: "CI pipeline running lint + typecheck + test"
+  R3.3: "CI pipeline running lint + typecheck + test + smoke"
   R3.4: ".env.example with all required environment variables documented"
 ```
 
@@ -543,6 +553,10 @@ T6: Data Layer setup (if R5)         fulfills: [R5]  depends_on: [T1]
 T7: Docker/Infra setup (if R6)       fulfills: [R6]  depends_on: [T1]
 T8: Runtime Patterns (if R7)         fulfills: [R7]  depends_on: [T3]
 
+T_RUN: Run + smoke scripts (scripts/dev, scripts/smoke)
+    fulfills: [R1.4, R2.3]
+    depends_on: [T3] + [T6, T7 if activated]
+
 --- Harness tasks ---
 
 T_SKILL: Domain Skills generation (if R9)
@@ -568,13 +582,54 @@ The exemplar is the scaffold's highest-value output. It must demonstrate:
 
 The exemplar answers: "If an agent reads only this one feature, can it build the next feature correctly?"
 
+### T_RUN: Run + Smoke Scripts
+
+Unit tests pass while the app fails to start, and a fresh session otherwise spends its first turns
+working out how to run the app. Two scripts close both gaps, under fixed names so every session,
+CI, and `/harness-ops:loop` can find them without reading the project first.
+
+**`scripts/dev`** — starts the app for local development and keeps running in the foreground. One
+command, no arguments: it brings up whatever the app needs (compose services, a local database,
+codegen) before starting it.
+
+**`scripts/smoke`** — proves the app works the way a user meets it, not the way a unit test does:
+
+1. Start the app in the background (reuse the same start-up as `scripts/dev`; don't fork a second
+   way to boot it) and wait for readiness — a health endpoint, a log line, or a port — with a
+   timeout.
+2. Drive the **exemplar flow** once through the app's real entry point, and check the result:
+
+   | App type | Drive it with |
+   |----------|---------------|
+   | HTTP API | an HTTP request to the exemplar route; check status and body |
+   | Web frontend | browser automation (e.g. Playwright) doing the exemplar action as a user would |
+   | CLI | the built binary with the exemplar's arguments; check exit code and output |
+   | Worker / queue | enqueue the exemplar job; poll for its result |
+   | Library | a small script that imports the **public** entry point and calls the exemplar |
+
+3. Stop everything it started, on success and on failure (a `trap`), so a failed run never leaves a
+   server holding the port.
+4. Exit 0 only if every step passed. Print which step failed otherwise.
+
+Keep it to one flow and well under a minute: it runs at the start and end of every session and in
+CI. It complements the test suite and does not replace it. Each later feature may add its own flow
+to it.
+
+The names are fixed on purpose. If the L2 stack has its own task runner (`pnpm dev`, `make dev`),
+alias it to these scripts rather than the other way round, so `scripts/smoke` always exists.
+
 ### TF: Scaffold Verification
 
 ```
 Steps:
 - Build: all build/lint/typecheck commands pass
 - Tests: all exemplar tests pass
-- CLAUDE.md: includes architectural rules + domain context + team conventions + available skills + active hooks
+- Run: `scripts/dev` starts the app; `scripts/smoke` exits 0 against a fresh checkout
+- Smoke catches breakage: break the exemplar (e.g. make its handler throw), run `scripts/smoke`,
+  confirm it exits non-zero and names the failing step, then restore and confirm it exits 0 again.
+  A smoke check that has never failed has not been shown to test anything.
+- Smoke cleans up: after both runs, nothing it started is still running (the port is free)
+- CLAUDE.md: includes architectural rules + domain context + team conventions + `## Commands` + available skills + active hooks
 - Rules: .claude/rules/ files match selected constraints from L3
 - Exemplar: vertical slice is complete (entry -> data -> response -> test)
 - Utilities: logger, config, errors are importable and used in exemplar
@@ -606,6 +661,7 @@ Steps:
 | T2 | Guard Rails | R3, R8 | T1 | pending |
 | T4 | Test infra | R2 | T1 | pending |
 | T3 | Vertical slice exemplar | R1 | T2, T4 | pending |
+| T_RUN | Run + smoke scripts | R1.4, R2.3 | T3 (+ T6, T7 if activated) | pending |
 | ... | ... | ... | ... | ... |
 | TF | Verification | - | all | pending |
 
@@ -613,6 +669,7 @@ Steps:
 
 - Agent extensibility: vertical slice exemplar (T3)
 - Testability: test infrastructure + exemplar tests (T4)
+- Runnability: one command to start, one to prove the core flow works end to end (T_RUN)
 - Drift resistance: CLAUDE.md + rules + lint + CI (T2)
 - Type safety: [type contract strategy] (T5)
 - Cross-session continuity: CLAUDE.md with domain/team context (T2)
@@ -704,6 +761,9 @@ AskUserQuestion(
 - [ ] R1 includes mandatory vertical slice exemplar requirement
 - [ ] R3.1 CLAUDE.md includes domain context, team conventions, available skills, active hooks
 - [ ] T3 (exemplar) includes importable utilities (logger, config, errors)
+- [ ] R1.4 / R2.3: `scripts/dev` and `scripts/smoke` are planned (T_RUN), and the L2 Testing decisions say how smoke drives the app
+- [ ] R3.1 CLAUDE.md has a `## Commands` block naming both scripts; R3.3 CI runs smoke
+- [ ] TF breaks the exemplar once to prove smoke fails, then restores it
 - [ ] T_SKILL produces skills with project-specific commands (not generic placeholders)
 - [ ] T_HOOK produces hooks matching actual L2 tooling decisions
 - [ ] TF includes agent extensibility + harness check
